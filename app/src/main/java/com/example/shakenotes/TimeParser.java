@@ -98,7 +98,11 @@ public final class TimeParser {
         ph("ثانیه", "sec");
         ph("ساعت", "hour");
         ph("روز", "day");
+        ph("(?:یک\\s*)?ماه\\s*(?:ی\\s*)?(?:بعد|بعدی|آینده)", "1 month دیگه");
+        ph("(?:یک\\s*)?سال\\s*(?:ی\\s*)?(?:بعد|بعدی|آینده)", "1 year دیگه");
         ph("هفته", "week");
+        ph("ماه", "month");
+        ph("سال", "year");
 
         fill(ONES, "صفر,یک,یه,دو,سه,چهار,چار,پنج,شش,شیش,هفت,هشت,نه", "0,1,1,2,3,4,4,5,6,6,7,8,9");
         fill(TEENS, "ده,یازده,دوازده,سیزده,چهارده,چارده,پانزده,پونزده,شانزده,شونزده,هفده,هجده,نوزده",
@@ -118,6 +122,8 @@ public final class TimeParser {
         UNIT.put("hour", new int[]{3600, 2});
         UNIT.put("day", new int[]{86400, 3});
         UNIT.put("week", new int[]{604800, 4});
+        UNIT.put("month", new int[]{2592000, 5});
+        UNIT.put("year", new int[]{31536000, 6});
 
         for (String s : new String[]{"دیگه", "دیگر", "بعد", "بعدش", "بعدا"}) FUTURE.add(s);
         for (String s : new String[]{"pmorning", "pnoon", "pafternoon", "pevening", "pnight", "pmidnight"}) PERIODS.add(s);
@@ -450,7 +456,7 @@ public final class TimeParser {
                 String w = t.get(k);
                 if ((w.equals("half") || w.equals("quarter")) && rank >= 2
                         && !(k + 1 < n && UNIT.containsKey(t.get(k + 1)))) {
-                    long unit = rank == 2 ? 3600L : (rank == 3 ? 86400L : 604800L);
+                    long unit = rank == 2 ? 3600L : (rank == 3 ? 86400L : (rank == 4 ? 604800L : (rank == 5 ? 2592000L : 31536000L)));
                     total += w.equals("half") ? unit / 2 : unit / 4;
                     j = k + 1;
                     rank = 1;

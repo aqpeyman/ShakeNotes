@@ -524,19 +524,37 @@ public final class DictateActivity extends Activity {
         saved = Saver.save(this, raw, true);
         state = ST_SAVED;
         tvMic.setText("✓");
-        tvTitle.setText("ذخیره شد");
+        tvTitle.setText(saved.kind > 0 ? TaskParser.kindName(saved.kind) + " اضافه شد" : "ذخیره شد");
         tvLive.setText(saved.text);
-        if (saved.alarmAt > 0) {
-            String when = Fa.when(saved.alarmAt, System.currentTimeMillis());
-            tvAlarm.setText("⏰ هشدار: " + when + (saved.defaultTime ? "\n(زمان گفته نشد؛ زمان پیش‌فرض گذاشته شد)" : ""));
-            tvAlarm.setVisibility(View.VISIBLE);
-        } else {
-            tvAlarm.setVisibility(View.GONE);
-        }
+        refreshSavedInfo(saved.defaultTime);
         buzz();
         rebuildSavedButtons();
         h.removeCallbacks(autoClose);
         h.postDelayed(autoClose, 7000);
+    }
+
+    /** خط زمان/تکرار را از دیتابیس می‌خواند. */
+    private void refreshSavedInfo(boolean defaultTime) {
+        Note n = NoteStore.get(this).get(saved.id);
+        if (n == null) {
+            tvAlarm.setVisibility(View.GONE);
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        if (n.alarmAt > 0) {
+            sb.append(n.alarmOn ? "⏰ هشدار: " : "📅 موعد: ").append(Fa.when(n.alarmAt, System.currentTimeMillis()));
+        }
+        if (n.isRepeating()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append("🔁 ").append(Repeat.describe(n.repType, n.repInterval, n.repDays));
+        }
+        if (defaultTime && n.alarmAt > 0) sb.append("\n(زمان گفته نشد؛ زمان پیش‌فرض گذاشته شد)");
+        if (sb.length() == 0) {
+            tvAlarm.setVisibility(View.GONE);
+        } else {
+            tvAlarm.setText(sb);
+            tvAlarm.setVisibility(View.VISIBLE);
+        }
     }
 
     private void rebuildSavedButtons() {
@@ -549,26 +567,19 @@ public final class DictateActivity extends Activity {
             startActivity(i);
             finish();
         });
-        TextView alarm = Ui.button(this, saved.alarmAt > 0 ? "تغییر هشدار" : "هشدار", Ui.SOFT);
+        Note cur = NoteStore.get(this).get(saved.id);
+        TextView alarm = Ui.button(this, cur != null && cur.alarmAt > 0 ? "تغییر زمان" : "زمان / هشدار", Ui.SOFT);
         alarm.setOnClickListener(v -> {
             h.removeCallbacks(autoClose);
-            AlarmPicker.show(this, saved.id, saved.alarmAt, at -> {
-                saved.alarmAt = at;
-                saved.defaultTime = false;
-                if (at > 0) {
-                    tvAlarm.setText("⏰ هشدار: " + Fa.when(at, System.currentTimeMillis()));
-                    tvAlarm.setVisibility(View.VISIBLE);
-                } else {
-                    tvAlarm.setVisibility(View.GONE);
-                }
+            AlarmPicker.show(this, saved.id, () -> {
+                refreshSavedInfo(false);
                 rebuildSavedButtons();
             });
         });
         TextView del = Ui.button(this, "حذف", Ui.DANGER);
         del.setOnClickListener(v -> {
-            NoteStore.get(this).delete(saved.id);
-            AlarmScheduler.cancel(this, saved.id);
-            Ui.toast(this, "یادداشت حذف شد");
+            Items.delete(this, saved.id);
+            Ui.toast(this, "حذف شد");
             finish();
         });
         setButtons(edit, alarm, del);

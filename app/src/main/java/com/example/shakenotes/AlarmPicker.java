@@ -1,25 +1,26 @@
 package com.example.shakenotes;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 
-/** گفت‌وگوی انتخاب یا حذف هشدار یک یادداشت. */
+/** انتخاب زمان (موعد/هشدار) برای یک یادداشت یا کار: گزینه‌های سریع، تاریخ دلخواه، تکرار و حذف. */
 final class AlarmPicker {
 
     interface Callback {
-        /** زمان تازه‌ی هشدار؛ صفر یعنی هشدار حذف شد. */
-        void onChanged(long alarmAt);
+        void onChanged();
     }
 
     private AlarmPicker() { }
 
-    static void show(final Activity a, final long noteId, final long current, final Callback cb) {
+    static void show(final Activity a, final long noteId, final Callback cb) {
+        Note n = NoteStore.get(a).get(noteId);
+        if (n == null) return;
         final long now = System.currentTimeMillis();
+        final long cur = n.alarmAt;
         final List<String> labels = new ArrayList<>();
         final List<Long> times = new ArrayList<>();
 
@@ -30,32 +31,37 @@ final class AlarmPicker {
             labels.add(names[i] + "  (" + Fa.time(t) + ")");
             times.add(t);
         }
-        long tomorrow = tomorrow8(now);
         labels.add("فردا صبح  (۰۸:۰۰)");
-        times.add(tomorrow);
-        labels.add("انتخاب روز و ساعت…");
+        times.add(tomorrow8(now));
+        labels.add("هفته‌ی بعد  (همین ساعت)");
+        times.add(now + 7L * 24 * 3600 * 1000);
+        labels.add("انتخاب تاریخ و ساعت دلخواه…");
         times.add(-1L);
-        if (current > 0) {
-            labels.add("حذف هشدار");
+        labels.add(n.isRepeating() ? "تکرار: " + Repeat.describe(n.repType, n.repInterval, n.repDays) + " (تغییر)" : "تکرار…");
+        times.add(-3L);
+        if (cur > 0) {
+            labels.add("حذف زمان و هشدار");
             times.add(-2L);
         }
 
-        AlertDialog.Builder b = Ui.dialog(a).setTitle("هشدار برای این یادداشت")
+        Ui.show(Ui.dialog(a).setTitle("زمان و هشدار")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     long t = times.get(which);
                     if (t == -1L) {
-                        pickDay(a, noteId, cb);
+                        pickDateTime(a, noteId, cur > now ? cur : now + 3600_000L, cb);
+                    } else if (t == -3L) {
+                        RepeatDialog.show(a, noteId, cb::onChanged);
                     } else if (t == -2L) {
-                        NoteStore.get(a).clearAlarm(noteId);
-                        AlarmScheduler.cancel(a, noteId);
-                        Ui.toast(a, "هشدار حذف شد");
-                        cb.onChanged(0);
+                        Items.clearTime(a, noteId);
+                        Ui.toast(a, "زمان و هشدار حذف شد");
+                        cb.onChanged();
                     } else {
-                        apply(a, noteId, t, cb);
+                        Items.setTime(a, noteId, t);
+                        Ui.toast(a, "هشدار: " + Fa.when(t, System.currentTimeMillis()));
+                        cb.onChanged();
                     }
                 })
-                .setNegativeButton("بستن", null);
-        Ui.show(b);
+                .setNegativeButton("بستن", null));
     }
 
     private static long tomorrow8(long now) {
@@ -69,52 +75,27 @@ final class AlarmPicker {
         return c.getTimeInMillis();
     }
 
-    private static void pickDay(final Activity a, final long noteId, final Callback cb) {
-        final long now = System.currentTimeMillis();
-        final String[] days = new String[8];
-        final Calendar[] cals = new Calendar[8];
-        for (int i = 0; i < 8; i++) {
-            Calendar c = Calendar.getInstance();
-            c.setTimeInMillis(now);
-            c.add(Calendar.DAY_OF_YEAR, i);
-            cals[i] = c;
-            String prefix = i == 0 ? "امروز — " : i == 1 ? "فردا — " : i == 2 ? "پس‌فردا — " : "";
-            days[i] = prefix + Fa.date(c.getTimeInMillis());
-        }
-        Ui.show(Ui.dialog(a).setTitle("کدام روز؟")
-                .setItems(days, (d, which) -> pickTime(a, noteId, cals[which], cb))
-                .setNegativeButton("بستن", null));
-    }
-
-    private static void pickTime(final Activity a, final long noteId, final Calendar day, final Callback cb) {
-        Calendar init = Calendar.getInstance();
-        int h = init.get(Calendar.HOUR_OF_DAY);
-        int m = init.get(Calendar.MINUTE);
-        TimePickerDialog tp = new TimePickerDialog(a, R.style.DialogTheme, (view, hour, minute) -> {
-            Calendar c = (Calendar) day.clone();
-            c.set(Calendar.HOUR_OF_DAY, hour);
-            c.set(Calendar.MINUTE, minute);
-            c.set(Calendar.SECOND, 0);
-            c.set(Calendar.MILLISECOND, 0);
-            if (c.getTimeInMillis() <= System.currentTimeMillis() + 5_000L) {
-                Ui.toast(a, "این زمان گذشته است؛ زمان آینده انتخاب کنید");
-                return;
-            }
-            apply(a, noteId, c.getTimeInMillis(), cb);
-        }, h, m, true);
-        tp.setTitle("چه ساعتی؟");
-        tp.show();
-    }
-
-    private static void apply(Activity a, long noteId, long at, Callback cb) {
-        NoteStore.get(a).setAlarm(noteId, at);
-        AlarmScheduler.schedule(a, noteId, at);
-        Prefs p = Prefs.of(a);
-        if (p.alsoClockApp()) {
-            Note n = NoteStore.get(a).get(noteId);
-            AlarmScheduler.setInClockApp(a, at, n == null ? "" : n.body);
-        }
-        Ui.toast(a, "هشدار: " + Fa.when(at, System.currentTimeMillis()));
-        cb.onChanged(at);
+    /** تاریخ شمسی دلخواه (هر سالی) و بعد ساعت. */
+    static void pickDateTime(final Activity a, final long noteId, final long initial, final Callback cb) {
+        JalaliDateDialog.show(a, initial, day -> {
+            Calendar init = Calendar.getInstance();
+            init.setTimeInMillis(initial);
+            TimePickerDialog tp = new TimePickerDialog(a, R.style.DialogTheme, (view, hour, minute) -> {
+                Calendar c = (Calendar) day.clone();
+                c.set(Calendar.HOUR_OF_DAY, hour);
+                c.set(Calendar.MINUTE, minute);
+                c.set(Calendar.SECOND, 0);
+                c.set(Calendar.MILLISECOND, 0);
+                if (c.getTimeInMillis() <= System.currentTimeMillis() + 5_000L) {
+                    Ui.toast(a, "این زمان گذشته است؛ زمانی در آینده انتخاب کنید");
+                    return;
+                }
+                Items.setTime(a, noteId, c.getTimeInMillis());
+                Ui.toast(a, "هشدار: " + Fa.when(c.getTimeInMillis(), System.currentTimeMillis()));
+                cb.onChanged();
+            }, init.get(Calendar.HOUR_OF_DAY), init.get(Calendar.MINUTE), true);
+            tp.setTitle("چه ساعتی؟");
+            tp.show();
+        });
     }
 }

@@ -135,7 +135,7 @@ final class Notifs {
         int mins = Prefs.of(c).snoozeMinutes();
         return new Notification.Builder(c, CH_RING)
                 .setSmallIcon(R.drawable.ic_stat_alarm)
-                .setContentTitle("⏰ هشدار یادداشت")
+                .setContentTitle("⏰ هشدار " + (n == null ? "" : TaskParser.kindName(n.kind)))
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setCategory(Notification.CATEGORY_ALARM)

@@ -26,7 +26,14 @@ public final class AlarmScheduler {
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** هشدار را در AlarmManager می‌گذارد و در تاریخچه ثبت می‌کند. */
     public static void schedule(Context c, long noteId, long whenMs) {
+        scheduleRaw(c, noteId, whenMs);
+        NoteStore.get(c).logPending(noteId, whenMs);
+    }
+
+    /** فقط AlarmManager (بدون ثبت در تاریخچه). */
+    public static void scheduleRaw(Context c, long noteId, long whenMs) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         if (am == null) return;
         PendingIntent op = firePi(c, noteId);
@@ -43,12 +50,19 @@ public final class AlarmScheduler {
         }
     }
 
-    public static void cancel(Context c, long noteId) {
+    /** فقط AlarmManager. */
+    public static void cancelAlarm(Context c, long noteId) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         if (am == null) return;
         PendingIntent op = firePi(c, noteId);
         am.cancel(op);
         op.cancel();
+    }
+
+    /** هشدار را برمی‌دارد و نوبت‌های در انتظارش را «لغوشده» ثبت می‌کند. */
+    public static void cancel(Context c, long noteId) {
+        cancelAlarm(c, noteId);
+        NoteStore.get(c).logCancelPending(noteId);
     }
 
     /** بعد از روشن شدن گوشی یا به‌روزرسانی برنامه. */
@@ -59,7 +73,17 @@ public final class AlarmScheduler {
         for (Note n : list) {
             if (n.alarmAt > now + 1000) {
                 schedule(c, n.id, n.alarmAt);
+            } else if (n.isRepeating()) {
+                // نوبتِ از دست رفته؛ به نوبت بعدی می‌رویم.
+                store.logMissed(n.id, n.alarmAt);
+                Notifs.missedAlarm(c, n);
+                long nx = Repeat.next(now, n.alarmAt, n.repType, n.repInterval, n.repDays, java.util.TimeZone.getDefault());
+                if (nx > 0) {
+                    store.setTime(n.id, nx);
+                    schedule(c, n.id, nx);
+                }
             } else {
+                store.logMissed(n.id, n.alarmAt);
                 Notifs.missedAlarm(c, n);
                 store.markAlarmDone(n.id);
             }

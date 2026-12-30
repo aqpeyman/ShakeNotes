@@ -62,6 +62,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".AlarmLogActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".DictateActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode|screenLayout|smallestScreenSize"

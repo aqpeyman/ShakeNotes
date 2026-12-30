@@ -7,31 +7,45 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 
-/** ویرایش یادداشت (یا ساخت یادداشت متنی تازه). ذخیره‌ی خودکار هنگام خروج. */
+/** ویرایش یادداشت/کار/قرار/رویداد، با زمان، هشدار و تکرار. ذخیره‌ی خودکار هنگام خروج. */
 public final class NoteEditorActivity extends Activity {
 
     public static final String EXTRA_ID = "note_id";
+    public static final String EXTRA_KIND = "kind";
+
+    private static final String[] KINDS = {"یادداشت", "کار", "قرار", "رویداد"};
 
     private long id = -1;
+    private int kind;
     private EditText body;
-    private TextView alarmText;
-    private TextView alarmBtn;
     private String original = "";
-    private long alarmAt;
     private boolean deleted;
+    private boolean updating;
+
+    private TextView title;
+    private LinearLayout kindRow;
+    private LinearLayout doneRow;
+    private LinearLayout timeCard;
+    private TextView timeText;
+    private TextView repeatText;
+    private LinearLayout ringRow;
+    private Switch ringSwitch;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         id = getIntent().getLongExtra(EXTRA_ID, -1);
+        kind = Math.max(0, Math.min(3, getIntent().getIntExtra(EXTRA_KIND, 0)));
         buildUi();
         if (id >= 0) {
             Note n = NoteStore.get(this).get(id);
@@ -41,18 +55,11 @@ public final class NoteEditorActivity extends Activity {
             }
             body.setText(n.body);
             original = n.body;
-            alarmAt = n.alarmDone ? 0 : n.alarmAt;
-            if (n.alarmAt > 0 && n.alarmDone) {
-                alarmText.setText("⏰ زنگ زد · " + Fa.when(n.alarmAt, System.currentTimeMillis()));
-            }
+            kind = n.kind;
         } else {
             body.requestFocus();
         }
-        refreshAlarm(n0());
-    }
-
-    private Note n0() {
-        return id >= 0 ? NoteStore.get(this).get(id) : null;
+        refreshAll();
     }
 
     private void buildUi() {
@@ -60,30 +67,59 @@ public final class NoteEditorActivity extends Activity {
         Ui.rtl(root);
         root.setBackgroundColor(getColor(R.color.bg));
 
-        root.addView(Ui.header(this, id >= 0 ? "یادداشت" : "یادداشت تازه", v -> finish()));
+        LinearLayout hdr = Ui.header(this, "", v -> finish());
+        title = (TextView) hdr.getChildAt(1);
+        root.addView(hdr);
 
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         LinearLayout col = Ui.vbox(this);
-        col.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 16));
+        col.setPadding(Ui.dp(this, 14), Ui.dp(this, 2), Ui.dp(this, 14), Ui.dp(this, 16));
 
-        LinearLayout alarmCard = Ui.card(this);
-        alarmText = Ui.text(this, "", 14.5f, R.color.text, true);
-        alarmCard.addView(alarmText);
-        alarmBtn = Ui.button(this, "تنظیم هشدار", Ui.SOFT);
-        alarmBtn.setOnClickListener(v -> openPicker());
-        alarmCard.addView(alarmBtn, Ui.wrap(this, 0, 10, 0, 0));
-        col.addView(alarmCard, Ui.match(this, 0, 0, 0, 12));
+        kindRow = Ui.hbox(this);
+        col.addView(kindRow, Ui.match(this, 0, 0, 0, 8));
 
-        body = Ui.edit(this, "متن یادداشت…");
-        body.setBackground(Ui.rect(this, R.color.card, 18));
+        doneRow = Ui.hbox(this);
+        col.addView(doneRow, Ui.match(this, 0, 0, 0, 4));
+
+        timeCard = Ui.vbox(this);
+        timeCard.setBackground(Ui.rect(this, R.color.card, 14));
+        int tp = Ui.dp(this, 12);
+        timeCard.setPadding(tp, tp, tp, tp);
+        timeText = Ui.text(this, "", 14.5f, R.color.text, true);
+        timeCard.addView(timeText);
+        repeatText = Ui.text(this, "", 13, R.color.text2, false);
+        timeCard.addView(repeatText, Ui.match(this, 0, 2, 0, 0));
+        LinearLayout brow = Ui.hbox(this);
+        TextView setTime = Ui.button(this, "زمان و هشدار", Ui.SOFT);
+        setTime.setOnClickListener(v -> {
+            if (ensureSaved()) AlarmPicker.show(this, id, this::refreshAll);
+        });
+        TextView setRep = Ui.button(this, "تکرار", Ui.SOFT);
+        setRep.setOnClickListener(v -> {
+            if (ensureSaved()) RepeatDialog.show(this, id, this::refreshAll);
+        });
+        brow.addView(setTime, Ui.weight(this, 0, 0, 6, 0));
+        brow.addView(setRep, Ui.weight(this, 0, 0, 0, 0));
+        timeCard.addView(brow, Ui.match(this, 0, 8, 0, 0));
+        ringRow = Ui.switchRow(this, "با زنگ هشدار", "اگر خاموش باشد فقط موعد نشان داده می‌شود", true, (btn, on) -> {
+            if (!updating && id >= 0) {
+                Items.setRing(this, id, on);
+            }
+        });
+        ringSwitch = (Switch) ringRow.getTag();
+        timeCard.addView(ringRow, Ui.match(this, 0, 4, 0, 0));
+        col.addView(timeCard, Ui.match(this, 0, 4, 0, 10));
+
+        body = Ui.edit(this, "متن…");
+        body.setBackground(Ui.rect(this, R.color.card, 14));
         body.setGravity(Gravity.TOP | Gravity.START);
-        body.setMinLines(8);
-        int p = Ui.dp(this, 16);
+        body.setMinLines(6);
+        int p = Ui.dp(this, 14);
         body.setPadding(p, p, p, p);
-        body.setTextSize(17);
-        body.setLineSpacing(0, 1.25f);
-        col.addView(body, Ui.match(this, 0, 0, 0, 12));
+        body.setTextSize(16.5f);
+        body.setLineSpacing(0, 1.2f);
+        col.addView(body, Ui.match(this, 0, 0, 0, 10));
 
         LinearLayout row = Ui.hbox(this);
         TextView copy = Ui.button(this, "کپی", Ui.SOFT);
@@ -110,42 +146,86 @@ public final class NoteEditorActivity extends Activity {
         setContentView(root);
     }
 
-    private void refreshAlarm(Note n) {
+    /** همه‌ی بخش‌های بالای صفحه را از دیتابیس تازه می‌کند. */
+    private void refreshAll() {
+        Note n = id >= 0 ? NoteStore.get(this).get(id) : null;
+        if (n != null) kind = n.kind;
+        title.setText(id < 0 ? KINDS[kind] + " تازه" : KINDS[kind]);
+
+        // نوع
+        kindRow.removeAllViews();
+        for (int i = 0; i < KINDS.length; i++) {
+            final int k = i;
+            TextView c = Ui.chip(this, KINDS[i], i == kind);
+            c.setOnClickListener(v -> {
+                kind = k;
+                if (id >= 0) NoteStore.get(this).setKind(id, k);
+                refreshAll();
+            });
+            kindRow.addView(c, Ui.wrap(this, 0, 0, 6, 0));
+        }
+
+        // تیک انجام‌شدن
+        doneRow.removeAllViews();
+        if (kind > 0) {
+            final boolean done = n != null && n.done;
+            doneRow.addView(Ui.checkbox(this, done, v -> {
+                if (!ensureSaved()) return;
+                Note cur = NoteStore.get(this).get(id);
+                if (cur != null) {
+                    int r = Items.toggleDone(this, cur);
+                    if (r == Items.TICK_NEXT) Ui.toast(this, "کار تکرارشونده به نوبت بعد رفت");
+                }
+                refreshAll();
+            }), Ui.wrap(this, 0, 0, 0, 0));
+            TextView l = Ui.text(this, done ? "انجام شد" : "انجام نشده", 15, done ? R.color.success : R.color.text, true);
+            doneRow.addView(l, Ui.wrap(this, 4, 0, 0, 0));
+            doneRow.setVisibility(View.VISIBLE);
+        } else {
+            doneRow.setVisibility(View.GONE);
+        }
+
+        // زمان و تکرار
         long now = System.currentTimeMillis();
         if (n == null || n.alarmAt == 0) {
-            alarmText.setText("بدون هشدار");
-            alarmBtn.setText("تنظیم هشدار");
-        } else if (n.alarmDone || n.alarmAt < now) {
-            alarmText.setText("⏰ زنگ زد · " + Fa.when(n.alarmAt, now));
-            alarmBtn.setText("هشدار تازه");
+            timeText.setText("بدون زمان");
+            repeatText.setVisibility(View.GONE);
+            ringRow.setVisibility(View.GONE);
         } else {
-            alarmText.setText("⏰ " + Fa.when(n.alarmAt, now));
-            alarmBtn.setText("تغییر یا حذف هشدار");
+            String t = Fa.when(n.alarmAt, now);
+            if (n.alarmDone && !n.isRepeating()) t = "زنگ زد · " + t;
+            timeText.setText((n.alarmOn ? "⏰ " : "📅 ") + t);
+            if (n.isRepeating()) {
+                repeatText.setText("🔁 " + Repeat.describe(n.repType, n.repInterval, n.repDays));
+                repeatText.setVisibility(View.VISIBLE);
+            } else {
+                repeatText.setVisibility(View.GONE);
+            }
+            ringRow.setVisibility(View.VISIBLE);
+            updating = true;
+            ringSwitch.setChecked(n.alarmOn);
+            updating = false;
         }
     }
 
-    /** اگر یادداشت هنوز ساخته نشده باشد، برای تنظیم هشدار اول ساخته می‌شود. */
+    /** اگر یادداشت هنوز ساخته نشده باشد، برای تنظیم زمان/تیک اول ساخته می‌شود. */
     private boolean ensureSaved() {
         String t = body.getText().toString().trim();
         if (id < 0) {
             if (t.isEmpty()) {
-                Ui.toast(this, "اول متن یادداشت را بنویسید");
+                Ui.toast(this, "اول متن را بنویسید");
                 return false;
             }
-            id = NoteStore.get(this).insert(t, 0);
+            Note n = new Note();
+            n.body = t;
+            n.kind = kind;
+            id = NoteStore.get(this).insert(n);
             original = t;
-        } else if (!t.equals(original.trim())) {
+        } else if (!t.equals(original.trim()) && !t.isEmpty()) {
             NoteStore.get(this).updateBody(id, t);
             original = t;
         }
         return true;
-    }
-
-    private void openPicker() {
-        if (!ensureSaved()) return;
-        Note n = NoteStore.get(this).get(id);
-        long cur = n == null || n.alarmDone ? 0 : n.alarmAt;
-        AlarmPicker.show(this, id, cur, at -> refreshAlarm(NoteStore.get(this).get(id)));
     }
 
     private void confirmDelete() {
@@ -154,10 +234,9 @@ public final class NoteEditorActivity extends Activity {
             finish();
             return;
         }
-        Ui.show(Ui.dialog(this).setMessage("این یادداشت حذف شود؟")
+        Ui.show(Ui.dialog(this).setMessage("حذف شود؟")
                 .setPositiveButton("حذف", (d, w) -> {
-                    NoteStore.get(this).delete(id);
-                    AlarmScheduler.cancel(this, id);
+                    Items.delete(this, id);
                     deleted = true;
                     finish();
                 })
@@ -171,13 +250,15 @@ public final class NoteEditorActivity extends Activity {
         String t = body.getText().toString().trim();
         if (id < 0) {
             if (!t.isEmpty()) {
-                id = NoteStore.get(this).insert(t, 0);
+                Note n = new Note();
+                n.body = t;
+                n.kind = kind;
+                id = NoteStore.get(this).insert(n);
                 original = t;
             }
         } else if (t.isEmpty()) {
-            // یادداشتِ خالی نگه داشته نمی‌شود.
-            NoteStore.get(this).delete(id);
-            AlarmScheduler.cancel(this, id);
+            // موردِ خالی نگه داشته نمی‌شود.
+            Items.delete(this, id);
             id = -1;
             original = "";
         } else if (!t.equals(original.trim())) {

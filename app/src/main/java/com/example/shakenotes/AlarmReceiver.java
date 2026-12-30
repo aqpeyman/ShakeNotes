@@ -19,9 +19,9 @@ public final class AlarmReceiver extends BroadcastReceiver {
             // اگر سرویس شروع نشد، دست‌کم با اعلانِ صدادار هشدار بده.
             NoteStore store = NoteStore.get(c);
             Note n = store.get(id);
-            if (n != null) {
+            if (n != null && !n.done) {
                 Notifs.backupAlarm(c, n);
-                store.markAlarmDone(id);
+                Items.onFired(c, n);
             }
         }
     }

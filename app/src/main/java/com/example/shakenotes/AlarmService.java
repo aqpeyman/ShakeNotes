@@ -73,8 +73,14 @@ public final class AlarmService extends Service {
             long target = id >= 0 ? id : currentNoteId;
             if (target >= 0) {
                 long at = System.currentTimeMillis() + Prefs.of(this).snoozeMinutes() * 60_000L;
-                NoteStore.get(this).setAlarm(target, at);
-                AlarmScheduler.schedule(this, target, at);
+                Note sn = NoteStore.get(this).get(target);
+                if (sn != null && sn.isRepeating()) {
+                    // نوبت بعدیِ تکرار سر جایش می‌ماند؛ فقط یک زنگ موقت می‌گذاریم.
+                    AlarmScheduler.scheduleRaw(this, target, at);
+                } else {
+                    NoteStore.get(this).setAlarm(target, at);
+                    AlarmScheduler.schedule(this, target, at);
+                }
             }
             stopAll(false);
             return START_NOT_STICKY;
@@ -83,11 +89,11 @@ public final class AlarmService extends Service {
         // زنگ خوردن
         Note n = id >= 0 ? NoteStore.get(this).get(id) : null;
         startFg(Notifs.ringing(this, n));
-        if (n == null) {
+        if (n == null || n.done) {
             stopAll(false);
             return START_NOT_STICKY;
         }
-        NoteStore.get(this).markAlarmDone(n.id);
+        Items.onFired(this, n);
         currentNoteId = n.id;
         if (!ringing) {
             ringing = true;

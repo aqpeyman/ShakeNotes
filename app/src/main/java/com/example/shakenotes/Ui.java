@@ -235,6 +235,43 @@ final class Ui {
         return row;
     }
 
+    /** مربع تیک‌خوردنی (۲۲dp) داخل یک ناحیه‌ی لمسی بزرگ‌تر. */
+    static View checkbox(Context c, boolean checked, View.OnClickListener l) {
+        android.widget.FrameLayout w = new android.widget.FrameLayout(c);
+        TextView b = new TextView(c);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(c, 6));
+        if (checked) {
+            g.setColor(c.getColor(R.color.accent));
+            g.setStroke(dp(c, 2), c.getColor(R.color.accent));
+            b.setText("✓");
+            b.setTextColor(c.getColor(R.color.on_accent));
+            b.setTypeface(font(c, true));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        } else {
+            g.setColor(Color.TRANSPARENT);
+            g.setStroke(dp(c, 2), c.getColor(R.color.text2));
+        }
+        b.setBackground(g);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(dp(c, 22), dp(c, 22), Gravity.CENTER);
+        w.addView(b, lp);
+        w.setMinimumWidth(dp(c, 40));
+        w.setMinimumHeight(dp(c, 36));
+        w.setOnClickListener(l);
+        return w;
+    }
+
+    /** برچسب کوچک انتخابی (برای نوع، روزهای هفته و …). */
+    static TextView chip(Context c, String label, boolean selected) {
+        TextView t = text(c, label, 13.5f, selected ? R.color.on_accent : R.color.text, selected);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 12), dp(c, 7), dp(c, 12), dp(c, 7));
+        t.setBackground(ripple(rect(c, selected ? R.color.accent : R.color.divider, 16)));
+        t.setClickable(true);
+        return t;
+    }
+
     static View divider(Context c) {
         View v = new View(c);
         v.setBackgroundColor(c.getColor(R.color.divider));

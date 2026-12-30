@@ -24,6 +24,14 @@ public final class Prefs {
         return new Prefs(c);
     }
 
+    public int getInt(String key, int def) {
+        return sp.getInt(key, def);
+    }
+
+    public void putInt(String key, int v) {
+        sp.edit().putInt(key, v).apply();
+    }
+
     public boolean serviceEnabled() {
         return sp.getBoolean("service_enabled", false);
     }
