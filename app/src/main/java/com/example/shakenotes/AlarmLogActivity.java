@@ -39,6 +39,8 @@ public final class AlarmLogActivity extends Activity {
     private TextView empty;
     private ListView list;
     private final List<NoteStore.LogRow> rows = new ArrayList<>();
+    /** ردیف‌های نمایشی: LogRow یا عنوان بخش (String) */
+    private final java.util.List<Object> shown = new ArrayList<>();
     private LogAdapter adapter;
 
     @Override
@@ -99,7 +101,8 @@ public final class AlarmLogActivity extends Activity {
         adapter = new LogAdapter();
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> {
-            NoteStore.LogRow r = rows.get(pos);
+            if (!(shown.get(pos) instanceof NoteStore.LogRow)) return;
+            NoteStore.LogRow r = (NoteStore.LogRow) shown.get(pos);
             if (NoteStore.get(this).get(r.noteId) != null) {
                 startActivity(new Intent(this, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ID, r.noteId));
             } else {
@@ -134,6 +137,21 @@ public final class AlarmLogActivity extends Activity {
     private void reload() {
         rows.clear();
         rows.addAll(NoteStore.get(this).queryLog(null, STATE_VALUES[fState], MainActivity.KIND_VALUES[fKind], fSort == 1));
+        shown.clear();
+        java.util.List<NoteStore.LogRow> open = new ArrayList<>();
+        java.util.List<NoteStore.LogRow> fin = new ArrayList<>();
+        for (NoteStore.LogRow r : rows) {
+            if (r.state == NoteStore.LOG_COMPLETED) fin.add(r);
+            else open.add(r);
+        }
+        if (!open.isEmpty()) {
+            shown.add("انجام‌نشده (" + Fa.digits(open.size()) + ")");
+            shown.addAll(open);
+        }
+        if (!fin.isEmpty()) {
+            shown.add("انجام‌شده (" + Fa.digits(fin.size()) + ")");
+            shown.addAll(fin);
+        }
         adapter.notifyDataSetChanged();
         btnState.setText(STATE_NAMES[fState] + " ▾");
         btnKind.setText("نوع: " + MainActivity.KIND_NAMES[fKind] + " ▾");
@@ -216,23 +234,45 @@ public final class AlarmLogActivity extends Activity {
     private final class LogAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return rows.size();
+            return shown.size();
+        }
+
+        @Override
+        public boolean isEnabled(int i) {
+            return shown.get(i) instanceof NoteStore.LogRow;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int i) {
+            return shown.get(i) instanceof NoteStore.LogRow ? 0 : 1;
         }
 
         @Override
         public Object getItem(int i) {
-            return rows.get(i);
+            return shown.get(i);
         }
 
         @Override
         public long getItemId(int i) {
-            return rows.get(i).id;
+            Object o = shown.get(i);
+            return o instanceof NoteStore.LogRow ? ((NoteStore.LogRow) o).id : -1 - i;
         }
 
         @Override
         public View getView(int pos, View convert, ViewGroup parent) {
-            NoteStore.LogRow r = rows.get(pos);
             AlarmLogActivity c = AlarmLogActivity.this;
+            if (!(shown.get(pos) instanceof NoteStore.LogRow)) {
+                boolean fin = ((String) shown.get(pos)).startsWith("انجام‌شده");
+                TextView h = Ui.text(c, (String) shown.get(pos), 13, fin ? R.color.success : R.color.accent, true);
+                h.setPadding(Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 4));
+                return h;
+            }
+            NoteStore.LogRow r = (NoteStore.LogRow) shown.get(pos);
             LinearLayout row = Ui.hbox(c);
             Ui.rtl(row);
             row.setPadding(Ui.dp(c, 8), Ui.dp(c, 6), Ui.dp(c, 8), Ui.dp(c, 6));

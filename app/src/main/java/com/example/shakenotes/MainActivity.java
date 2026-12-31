@@ -52,6 +52,21 @@ public final class MainActivity extends Activity {
     private TextView btnSort;
     private ListView listView;
     private final List<Note> notes = new ArrayList<>();
+    /** ردیف‌های نمایش‌داده‌شده: Note یا عنوان بخش (SectionHeader) */
+    private final List<Object> rows = new ArrayList<>();
+    private boolean doneCollapsed;
+
+    private static final class SectionHeader {
+        final String title;
+        final boolean done;
+        final int count;
+
+        SectionHeader(String title, boolean done, int count) {
+            this.title = title;
+            this.done = done;
+            this.count = count;
+        }
+    }
     private NotesAdapter adapter;
     private boolean updatingSwitch;
 
@@ -63,6 +78,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = Prefs.of(this);
+        doneCollapsed = prefs.getInt("done_collapsed", 0) == 1;
         fKind = Math.max(0, Math.min(KIND_NAMES.length - 1, prefs.getInt("f_kind", 0)));
         fStatus = Math.max(0, Math.min(STATUS_NAMES.length - 1, prefs.getInt("f_status", 0)));
         fSort = Math.max(0, Math.min(SORT_NAMES.length - 1, prefs.getInt("f_sort", 0)));
@@ -169,11 +185,21 @@ public final class MainActivity extends Activity {
         adapter = new NotesAdapter();
         listView.setAdapter(adapter);
         listView.setOnItemClickListener((p, v, pos, id) -> {
-            Intent i = new Intent(this, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ID, notes.get(pos).id);
+            Object it = rows.get(pos);
+            if (it instanceof SectionHeader) {
+                if (((SectionHeader) it).done) {
+                    doneCollapsed = !doneCollapsed;
+                    prefs.putInt("done_collapsed", doneCollapsed ? 1 : 0);
+                    reload();
+                }
+                return;
+            }
+            Intent i = new Intent(this, NoteEditorActivity.class).putExtra(NoteEditorActivity.EXTRA_ID, ((Note) it).id);
             startActivity(i);
         });
         listView.setOnItemLongClickListener((p, v, pos, id) -> {
-            showMenu(notes.get(pos));
+            Object it = rows.get(pos);
+            if (it instanceof Note) showMenu((Note) it);
             return true;
         });
         col.addView(listView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -326,6 +352,22 @@ public final class MainActivity extends Activity {
         String q = search == null ? null : search.getText().toString();
         notes.clear();
         notes.addAll(NoteStore.get(this).query(q, KIND_VALUES[fKind], fStatus, fSort));
+        // جدا کردن «انجام‌نشده» از «انجام‌شده» (یادداشت‌های ساده جزو انجام‌نشده‌ها هستند)
+        List<Note> open = new ArrayList<>();
+        List<Note> finished = new ArrayList<>();
+        for (Note n : notes) {
+            if (n.isTask() && n.done) finished.add(n);
+            else open.add(n);
+        }
+        rows.clear();
+        if (!open.isEmpty()) {
+            rows.add(new SectionHeader("انجام‌نشده", false, open.size()));
+            rows.addAll(open);
+        }
+        if (!finished.isEmpty()) {
+            rows.add(new SectionHeader("انجام‌شده", true, finished.size()));
+            if (!doneCollapsed) rows.addAll(finished);
+        }
         adapter.notifyDataSetChanged();
         btnKind.setText("نوع: " + KIND_NAMES[fKind] + " ▾");
         btnStatus.setText(STATUS_NAMES[fStatus] + " ▾");
@@ -420,23 +462,55 @@ public final class MainActivity extends Activity {
     private final class NotesAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return notes.size();
+            return rows.size();
+        }
+
+        @Override
+        public boolean isEnabled(int i) {
+            return true;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int i) {
+            return rows.get(i) instanceof SectionHeader ? 1 : 0;
         }
 
         @Override
         public Object getItem(int i) {
-            return notes.get(i);
+            return rows.get(i);
         }
 
         @Override
         public long getItemId(int i) {
-            return notes.get(i).id;
+            Object it = rows.get(i);
+            return it instanceof Note ? ((Note) it).id : -1 - i;
         }
 
         @Override
         public View getView(int pos, View convert, ViewGroup parent) {
-            final Note n = notes.get(pos);
             Context c = MainActivity.this;
+            Object item = rows.get(pos);
+            if (item instanceof SectionHeader) {
+                SectionHeader h = (SectionHeader) item;
+                LinearLayout hr = Ui.hbox(c);
+                Ui.rtl(hr);
+                hr.setGravity(Gravity.CENTER_VERTICAL);
+                hr.setPadding(Ui.dp(c, 10), Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 4));
+                String label = (h.done ? (doneCollapsed ? "◂ " : "▾ ") : "") + h.title + " (" + Fa.digits(String.valueOf(h.count)) + ")";
+                TextView t = Ui.text(c, label, 13, h.done ? R.color.success : R.color.accent, true);
+                hr.addView(t, Ui.weight(c, 0, 0, 0, 0));
+                if (h.done) {
+                    TextView hint = Ui.text(c, doneCollapsed ? "نمایش" : "پنهان کردن", 11.5f, R.color.text2, false);
+                    hr.addView(hint, Ui.wrap(c, 0, 0, 0, 0));
+                }
+                return hr;
+            }
+            final Note n = (Note) item;
             long now = System.currentTimeMillis();
 
             LinearLayout row = Ui.hbox(c);
